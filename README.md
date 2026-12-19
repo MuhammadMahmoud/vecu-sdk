@@ -44,7 +44,7 @@ For a real automotive SoC that is the chip vendor's package, often with special 
 - The `[virtual=aarch64le,...]` line in the buildfile says which startup to boot and how.
 - The *script* section is the first thing run after the kernel starts. It is the ancestor of the launcher configs that production systems use.
 
-**procnto.** This is the QNX microkernel and process manager. Everything else, including drivers, filesystems and the network stack `io-sock`, is a normal user process. That's why the work launcher had to start so many of them.
+**procnto.** This is the QNX microkernel and process manager. Everything else, including drivers, filesystems and the network stack `io-sock`, is a normal user process. That's why a production launcher has to start so many of them.
 
 **QEMU `virt` vs a vendor simulator.** Both are virtual platforms. A vendor simulator models a real SoC. `virt` is an imaginary, minimal ARM board designed for virtualisation. Under WSL, an aarch64 guest is *emulated* by QEMU (TCG), not run with KVM, so boot takes a minute or two. That's normal.
 
