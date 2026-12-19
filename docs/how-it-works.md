@@ -10,14 +10,14 @@ This file explains **what every file in `vecu-sdk` does and why it exists**. Rea
  Windows
  └─ WSL2 (a real Linux kernel in a lightweight Hyper-V VM)
     └─ Ubuntu  ← your "host": runs QNX's x86_64 tools and QEMU
-       └─ qemu-system-aarch64 -M virt   ← a pretend ARM64 board (like QVP pretended to be an SA8620)
+       └─ qemu-system-aarch64 -M virt   ← a pretend ARM64 board (like a vendor simulator pretends to be a real SoC)
           └─ boot image (IFS)
              ├─ startup-*      : sets up the CPU, interrupt controller and memory, then writes the "syspage"
              ├─ procnto-smp    : QNX microkernel + process manager, reads the syspage
              └─ boot script    : starts the drivers (serial, disk, network), mounts the disk, starts sshd, login
 ```
 
-At work, the same chain was: Linux build host → QVP simulator → Qualcomm startup → procnto → launcher.
+In a production stack, the same chain is: Linux build host → vendor SoC simulator → vendor startup → procnto → launcher.
 
 Only the names differ. The *roles* are identical, and that's the point of this project.
 
@@ -49,7 +49,7 @@ Only the names differ. The *roles* are identical, and that's the point of this p
 
 This split between host and target is the heart of **cross-development**. You build on x86_64 and run on aarch64.
 
-At work this was the "source `qnxsdp-env.sh` before building" step, with the SDP coming from Conan.
+In production stacks this is the "source `qnxsdp-env.sh` before building" step, often with the SDP coming from Conan.
 
 ---
 
@@ -87,15 +87,15 @@ It also:
 - **Adds you to the `kvm` and `libvirt` groups**, so QEMU and `virsh` work without `sudo`. Group changes apply at your next login.
 - **Enables systemd in WSL** by writing `[boot] systemd=true` to `/etc/wsl.conf`. WSL reads that file only when it starts, so you must run `wsl --shutdown` once.
 
-## `scripts/02-install-qnx-sdp.sh`: the QNX SDP (bottom of your work stack)
+## `scripts/02-install-qnx-sdp.sh`: the QNX SDP (bottom of the stack)
 
 1. **Installs the QNX Software Center (QSC)** from the `.run` file you downloaded on Windows.
    - It copies the file from `/mnt/c/Users/<you>/Downloads`, which is how WSL sees your C: drive, into your Linux home, then runs it.
-   - QSC is QNX's package manager, the role Conan played at work.
+   - QSC is QNX's package manager, the role a package manager like Conan plays in many production setups.
 2. **Asks for your myQNX login and licence key.** `read -s` hides the password while you type, and nothing is saved.
    - The key can be left empty if your licence is already linked to your myQNX account.
 3. **`qnxsoftwarecenter_clt -addLicenseKey`** registers the key with QSC. `_clt` is the command-line version of QSC.
-4. **`-cleanInstall -mirrorBaseline qnx800 -installBaseline com.qnx.qnx800 -destination ~/qnx800`** downloads and installs the SDP 8.0 *baseline*. A baseline is a fixed, tested set of package versions, the same idea as pinning `qnx_sdp_core/800.x` in Conan.
+4. **`-cleanInstall -mirrorBaseline qnx800 -installBaseline com.qnx.qnx800 -destination ~/qnx800`** downloads and installs the SDP 8.0 *baseline*. A baseline is a fixed, tested set of package versions, the same idea as pinning a package version in Conan.
 5. **Checks the install** by loading the environment and running `qcc -V` (the QNX compiler driver, a wrapper around GCC).
 
 ## `scripts/03-setup-qemu-network.sh`: give the guest a network
@@ -104,7 +104,7 @@ It also:
  guest QNX (vtnet0, virtio-net)  ⇄  tapN  ⇄  virbr0 bridge (192.168.122.1)  ⇄  NAT  ⇄  WSL eth0  ⇄  internet
 ```
 
-- **virtio-net** is a *paravirtual* network card: the guest driver talks to QEMU through shared-memory queues instead of emulating real hardware. It's fast and simple. This is the `virtio_net` you added to the Qualcomm device tree for QVP.
+- **virtio-net** is a *paravirtual* network card: the guest driver talks to QEMU through shared-memory queues instead of emulating real hardware. It's fast and simple. Vendor simulators often expose the same virtio-net device to their targets.
 - **tap device**: a virtual cable end on the host. QEMU writes the guest's Ethernet frames into it.
 - **virbr0**: a software switch from libvirt's `default` network. libvirt's `dnsmasq` hands the guest an IP address by DHCP (192.168.122.x).
 - **qemu-bridge-helper**: creating a tap and plugging it into a bridge needs root. The helper is a small *setuid* program that does just that, and only for bridges listed in `/etc/qemu/bridge.conf` (`allow virbr0`). This lets QEMU itself run as your normal user.
@@ -124,7 +124,7 @@ The script:
 | Command | What runs | What you learn from it |
 |---|---|---|
 | `build` | `mkqnximage --type=qemu --arch=aarch64le --hostname=vecu-sdk --build` | mkqnximage writes **buildfiles** into `output/build/` and calls `mkifs` to pack the boot IFS. It also calls `mkqnx6fsimg` to make the disk partitions (QNX6 filesystem), and saves your options in `local/options`. |
-| `run` | `mkqnximage --run` | Starts QEMU with the serial console in your terminal. You see startup, kernel and boot-script messages live, like the QVP console. |
+| `run` | `mkqnximage --run` | Starts QEMU with the serial console in your terminal. You see startup, kernel and boot-script messages live, like a vendor simulator's console. |
 | `start` | `mkqnximage --run=-h` | The same, but headless in the background. The console goes to `output/qemu.out`. |
 | `ip` | `mkqnximage --getip` | Waits for the guest to boot and prints its DHCP address. |
 | `ssh` | `sshpass … ssh qnxuser@<ip>` | Runs commands in the guest over the network. |
@@ -134,7 +134,7 @@ The script:
 
 **Why ssh as `qnxuser` and not root?** mkqnximage images have test users whose password equals their name. QNX's `sshd`, like most, refuses *password* logins for root. For root, use the serial console (`./vecu run`, log in `root`/`root`).
 
-In step 2 we'll put our own root SSH key in the image. Your chip-support repo did the same.
+In step 2 we'll put our own root SSH key in the image. Production chip-support layers do the same.
 
 **Why mkqnximage in layer 0 instead of our own buildfile?** Layer 0's job is to prove the toolchain and simulator work. mkqnximage is QNX's reference for "a bootable image for this virtual board".
 
@@ -144,7 +144,7 @@ In step 2 we take its generated buildfile as a reference and write **our own** (
 - a security policy;
 - the SSH key.
 
-That's exactly the relationship between the Qualcomm BSP and your chip-support repo.
+That's exactly the relationship between the vendor BSP and a chip-support layer in a production stack.
 
 ---
 
@@ -159,7 +159,7 @@ pidin syspage=asinfo # the memory map startup discovered
 ls /proc/boot        # the files inside the IFS (read-only, in RAM)
 mount                # filesystems: /proc/boot (IFS) plus the QNX6 partitions from the virtio disk
 ifconfig             # vtnet0 = the virtio-net card, with its DHCP address
-slay -h              # 'slay' kills processes by name, the same tool your work IFS2 packed
+slay -h              # 'slay' kills processes by name, a common tool to pack into boot images
 ```
 
 On the host, after `./vecu build`:

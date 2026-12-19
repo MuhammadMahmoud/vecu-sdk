@@ -21,7 +21,7 @@ in_out() { [[ -d "$VECU_OUT/local" ]] || die "no image yet, run './vecu build' f
 # qnxuser because sshd usually refuses root password logins; use the serial
 # console ('./vecu run') when you need root.
 # Baking our own root SSH key into the image is a chip-support-layer job (step 2),
-# just like the root key lived in the BSP-extension repo at work.
+# as production chip-support layers usually do.
 gssh() { sshpass -p "$VECU_SSH_PASSWORD" ssh "${ssh_opts[@]}" -o PubkeyAuthentication=no "$VECU_SSH_USER@$1" "${@:2}"; }
 
 guest_ip() { in_out; mkqnximage --getip | tail -n1; }

@@ -1,16 +1,16 @@
 # vecu-sdk: layer 0 of an open vECU (QNX SDP 8.0 on QEMU)
 
 This repo is the bottom layer of a learning vECU that copies the layering of a
-production Qualcomm/QNX vECU, using free tools instead of QVP:
+typical production QNX vECU running on an SoC vendor's virtual platform, using free tools instead:
 
-| Work stack (QVP)                          | This project (QEMU)                         | Repo            |
+| Typical production stack                  | This project (QEMU)                         | Repo            |
 |-------------------------------------------|---------------------------------------------|-----------------|
 | P1 / SIP application layer                | demo apps + test harness                    | `vecu-p1`       |
 | vOS middleware (brokerd, sysmond, ...)    | small platform daemons, own `/ifs` partition | `vecu-vos`      |
 | Chip support / BSP extension (`init.ifs`) | our own mkifs buildfile, launcher, policy    | `vecu-bsp-ext`  |
-| Qualcomm BSP package (`-qvp` drivers)     | QNX's generic QEMU `virt` support (virtio)  | **`vecu-sdk`**  |
-| QNX SDP 8.0 (Conan `qnx_sdp_core`)        | QNX SDP 8.0, free non-commercial licence    | **`vecu-sdk`**  |
-| QQVP simulator                            | QEMU `qemu-system-aarch64 -M virt`          | **`vecu-sdk`**  |
+| SoC vendor BSP package (drivers)          | QNX's generic QEMU `virt` support (virtio)  | **`vecu-sdk`**  |
+| QNX SDP 8.0 (from a package manager)      | QNX SDP 8.0, free non-commercial licence    | **`vecu-sdk`**  |
+| Vendor SoC simulator                      | QEMU `qemu-system-aarch64 -M virt`          | **`vecu-sdk`**  |
 
 Layer 0 delivers three things:
 
@@ -18,7 +18,7 @@ Layer 0 delivers three things:
 2. **A virtual board**: QEMU's `virt` machine with Cortex-A cores, a GICv3 interrupt controller, a PL011 UART and virtio devices.
 3. **A stock bootable image** built by the SDP's own `mkqnximage`, plus `./vecu` to build, boot, ssh into and inspect it.
 
-The next layer (`vecu-bsp-ext`) takes over the image build. It will write its own buildfile, as the chip-support repo did at work.
+The next layer (`vecu-bsp-ext`) takes over the image build. It will write its own buildfile, as a chip-support layer does in production stacks.
 
 QNX is **not open source**. SDP 8.0 is free for non-commercial use, which covers learning. Everything else here (QEMU, libvirt, scripts) is open source.
 
@@ -31,23 +31,22 @@ QNX is **not open source**. SDP 8.0 is free for non-commercial use, which covers
 **SDP (Software Development Platform).** It is the OS plus host tools.
 - `qnxsdp-env.sh` sets `QNX_HOST`, the x86_64 Linux tools such as `qcc`, `mkifs` and `dumpifs`.
 - It also sets `QNX_TARGET`, the target binaries under `aarch64le/` and the headers.
-- At work this came from Conan. Here it comes from the QNX Software Center (QSC).
+- In production stacks it often comes from a package manager such as Conan. Here it comes from the QNX Software Center (QSC).
 
 **BSP (Board Support Package).** These are the board-specific pieces:
 - a **startup program**, which initialises the CPU and the interrupt controller, discovers RAM and builds the *syspage* the kernel reads;
 - the **drivers**, such as serial, block and network.
 
-For the SA8620 that was Qualcomm's package with `-qvp` variants. For QEMU `virt` the "hardware" is generic: a PL011 UART, virtio-blk and virtio-net. QNX's QEMU support already includes those drivers, so we don't need a separate vendor package.
+For a real automotive SoC that is the chip vendor's package, often with special builds for its simulator. For QEMU `virt` the "hardware" is generic: a PL011 UART, virtio-blk and virtio-net. QNX's QEMU support already includes those drivers, so we don't need a separate vendor package.
 
 **IFS (Image FileSystem).** This is the boot image.
 - `mkifs` reads a **buildfile** and packs the startup program, `procnto` and a list of binaries and scripts into one file.
 - The `[virtual=aarch64le,...]` line in the buildfile says which startup to boot and how.
-- The *script* section is the first thing run after the kernel starts. It is the ancestor of the launcher config you had at work.
-- Your `init.ifs` and IFS2 were exactly this.
+- The *script* section is the first thing run after the kernel starts. It is the ancestor of the launcher configs that production systems use.
 
 **procnto.** This is the QNX microkernel and process manager. Everything else, including drivers, filesystems and the network stack `io-sock`, is a normal user process. That's why the work launcher had to start so many of them.
 
-**QEMU `virt` vs QVP.** Both are virtual platforms. QVP models a real Qualcomm SoC. `virt` is an imaginary, minimal ARM board designed for virtualisation. Under WSL, an aarch64 guest is *emulated* by QEMU (TCG), not run with KVM, so boot takes a minute or two. That's normal.
+**QEMU `virt` vs a vendor simulator.** Both are virtual platforms. A vendor simulator models a real SoC. `virt` is an imaginary, minimal ARM board designed for virtualisation. Under WSL, an aarch64 guest is *emulated* by QEMU (TCG), not run with KVM, so boot takes a minute or two. That's normal.
 
 **mkqnximage.** It is a convenience wrapper in the SDP that:
 - generates buildfiles;

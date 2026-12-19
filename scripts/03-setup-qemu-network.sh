@@ -5,7 +5,7 @@
 # 'virbr0' (192.168.122.0/24, with DHCP from libvirt's dnsmasq). QEMU creates
 # that tap through 'qemu-bridge-helper', which only attaches to bridges
 # listed in bridge.conf. This is the QEMU equivalent of the virtio_net
-# device the QVP simulator gave the Qualcomm target.
+# device a vendor SoC simulator gives its target.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
