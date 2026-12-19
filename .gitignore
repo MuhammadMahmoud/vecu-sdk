@@ -1,0 +1,22 @@
+# Generated images, disks, keys and logs (contain QNX binaries: never commit)
+out/
+
+# QNX-owned files: SDP installs, installers, licences. QNX is not open source.
+qnx800/
+qnx/
+*.run
+*.qpkg
+*.ifs
+*.qnx6
+*.img
+*.bin
+*.lic
+license*.txt
+.qnx/
+.licenses/
+
+# Secrets
+.env
+*.key
+*_ed25519
+*_rsa
