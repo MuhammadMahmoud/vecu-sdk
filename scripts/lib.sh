@@ -23,5 +23,5 @@ load_qnx_env() {
     # shellcheck disable=SC1090
     source "$env" >/dev/null
     set -u
-    command -v mkqnximage >/dev/null || die "mkqnximage not on PATH after sourcing $env"
+    command -v qcc >/dev/null || die "qcc not on PATH after sourcing $env"
 }

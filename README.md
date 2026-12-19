@@ -1,59 +1,60 @@
-# vecu-sdk: layer 0 of an open vECU (QNX SDP 8.0 on QEMU)
+# vecu-sdk: layer 0 of an open vECU, the build framework
 
-This repo is the bottom layer of a learning vECU that copies the layering of a
-typical production QNX vECU running on an SoC vendor's virtual platform, using free tools instead:
+This repo is the bottom layer of a learning vECU (virtual ECU) built on QNX SDP 8.0 and QEMU. It follows the layering of a typical production QNX vECU:
 
-| Typical production stack                  | This project (QEMU)                         | Repo            |
-|-------------------------------------------|---------------------------------------------|-----------------|
-| P1 / SIP application layer                | demo apps + test harness                    | `vecu-p1`       |
-| vOS middleware (brokerd, sysmond, ...)    | small platform daemons, own `/ifs` partition | `vecu-vos`      |
-| Chip support / BSP extension (`init.ifs`) | our own mkifs buildfile, launcher, policy    | `vecu-bsp-ext`  |
-| SoC vendor BSP package (drivers)          | QNX's generic QEMU `virt` support (virtio)  | **`vecu-sdk`**  |
-| QNX SDP 8.0 (from a package manager)      | QNX SDP 8.0, free non-commercial licence    | **`vecu-sdk`**  |
-| Vendor SoC simulator                      | QEMU `qemu-system-aarch64 -M virt`          | **`vecu-sdk`**  |
+| Layer | Repo | Holds | Boots? |
+|---|---|---|---|
+| 3 | [vecu-p1](https://github.com/MuhammadMahmoud/vecu-p1) | applications and the test tool | yes |
+| 2 | [vecu-vos](https://github.com/MuhammadMahmoud/vecu-vos) | platform middleware daemons | yes |
+| 1 | [vecu-bsp-ext](https://github.com/MuhammadMahmoud/vecu-bsp-ext) | BSP and chip support: startup, kernel, drivers, board services, boot image, flashing, running in QEMU/Docker | **first layer that boots** |
+| 0 | **vecu-sdk** | QNX SDP install + **the CMake build system every layer uses** | no, build only |
 
-Layer 0 delivers three things:
+**Nothing in this repo runs on the target.** Layer 0 gives every other layer the same:
+- compiler setup (the QNX toolchain file);
+- build helpers (`VecuLayer.cmake`);
+- install layout ("stage").
 
-1. **A pinned QNX SDP 8.0 install**: compiler `qcc`, `mkifs`, kernel `procnto-smp-instr`, libc, utilities.
-2. **A virtual board**: QEMU's `virt` machine with Cortex-A cores, a GICv3 interrupt controller, a PL011 UART and virtio devices.
-3. **A stock bootable image** built by the SDP's own `mkqnximage`, plus `./vecu` to build, boot, ssh into and inspect it.
+That way a library built in vos links the same way as one in p1, and every layer's boot image is packed the same way.
 
-The next layer (`vecu-bsp-ext`) takes over the image build. It will write its own buildfile, as a chip-support layer does in production stacks.
+QNX is **not open source**. SDP 8.0 is free for non-commercial use, which covers learning. This repo only holds our own scripts and CMake files (MIT).
 
-QNX is **not open source**. SDP 8.0 is free for non-commercial use, which covers learning. Everything else here (QEMU, libvirt, scripts) is open source.
-
-**New here? Read [docs/how-it-works.md](docs/how-it-works.md).** It explains what every script and command does and why.
+**New here? Read [docs/how-it-works.md](docs/how-it-works.md).** It explains what every file does and why.
 
 ---
 
-## Concepts you'll meet in this layer
+## What the layer delivers
 
-**SDP (Software Development Platform).** It is the OS plus host tools.
-- `qnxsdp-env.sh` sets `QNX_HOST`, the x86_64 Linux tools such as `qcc`, `mkifs` and `dumpifs`.
-- It also sets `QNX_TARGET`, the target binaries under `aarch64le/` and the headers.
-- In production stacks it often comes from a package manager such as Conan. Here it comes from the QNX Software Center (QSC).
+`scripts/build.sh` writes the package to `out/sdk/`:
 
-**BSP (Board Support Package).** These are the board-specific pieces:
-- a **startup program**, which initialises the CPU and the interrupt controller, discovers RAM and builds the *syspage* the kernel reads;
-- the **drivers**, such as serial, block and network.
+```
+out/sdk/cmake/
+├── qnx-aarch64le.cmake    toolchain file: "compile for QNX on aarch64 with qcc, using the SDP as sysroot"
+├── VecuLayer.cmake        helpers: vecu_layer, vecu_add_executable, vecu_add_library,
+│                          vecu_stage_target_files, vecu_add_ifs, vecu_add_partition, vecu_export_layer
+└── vecu-sdkConfig.cmake   lets a tool do find_package(vecu-sdk)
+```
 
-For a real automotive SoC that is the chip vendor's package, often with special builds for its simulator. For QEMU `virt` the "hardware" is generic: a PL011 UART, virtio-blk and virtio-net. QNX's QEMU support already includes those drivers, so we don't need a separate vendor package.
+Every upper layer is built with the same three commands:
 
-**IFS (Image FileSystem).** This is the boot image.
-- `mkifs` reads a **buildfile** and packs the startup program, `procnto` and a list of binaries and scripts into one file.
-- The `[virtual=aarch64le,...]` line in the buildfile says which startup to boot and how.
-- The *script* section is the first thing run after the kernel starts. It is the ancestor of the launcher configs that production systems use.
+```bash
+cmake -S . -B out/build -DCMAKE_TOOLCHAIN_FILE=<sdk>/cmake/qnx-aarch64le.cmake -DVECU_STAGE=<lower layers>
+cmake --build out/build
+cmake --install out/build --prefix out
+```
 
-**procnto.** This is the QNX microkernel and process manager. Everything else, including drivers, filesystems and the network stack `io-sock`, is a normal user process. That's why a production launcher has to start so many of them.
+Each layer's `CMakeLists.txt` starts like this:
 
-**QEMU `virt` vs a vendor simulator.** Both are virtual platforms. A vendor simulator models a real SoC. `virt` is an imaginary, minimal ARM board designed for virtualisation. Under WSL, an aarch64 guest is *emulated* by QEMU (TCG), not run with KVM, so boot takes a minute or two. That's normal.
+```cmake
+cmake_minimum_required(VERSION 3.22)
+project(vecu-vos C)
+include(VecuLayer)                     # comes with the toolchain file
+vecu_layer(vos)
+find_package(vecu-bsp-ext REQUIRED)    # the layer below, found through VECU_STAGE
+vecu_add_executable(brokerd SOURCES brokerd.c LIBS vecu::vecu-hwctrl DEST sbin)
+vecu_export_layer()                    # so the layer above can find_package(vecu-vos)
+```
 
-**mkqnximage.** It is a convenience wrapper in the SDP that:
-- generates buildfiles;
-- runs `mkifs` and `mkqnx6fsimg`, which builds the disk with the system and data partitions;
-- starts QEMU for you.
-
-We use it only for layer 0. Run `./vecu inspect` after building to read the buildfiles it generated: that's your starting point for step 2.
+[tests/consumer](tests/consumer) is a complete, tiny example layer. The self-test builds it.
 
 ---
 
@@ -61,123 +62,71 @@ We use it only for layer 0. Run `./vecu inspect` after building to read the buil
 
 1. Create a **myQNX account** at qnx.com.
 2. While signed in, open <https://qnx.com/getqnx>, accept the **non-commercial licence terms** and request the free **SDP 8.0 licence**.
-3. Find your **licence key**: sign in to <https://www.qnx.com/account/dashboard/> (the myQNX License Manager, also reachable from your profile via *Manage Registered Products*). Your SDP 8.0 non-commercial licence is listed there with its key.
-4. In Windows, download **"QNX Software Center for Linux Hosts"**. The file is named `qnx-setup-<version>-linux.run`, and it lands in your Downloads folder.
+3. Find your **licence key** in the myQNX License Manager at <https://www.qnx.com/account/dashboard/> (also reachable from your profile via *Manage Registered Products*).
+4. In Windows, download **"QNX Software Center for Linux Hosts"** (`qnx-setup-<version>-linux.run`) to your Downloads folder.
 
-`scripts/02-install-qnx-sdp.sh` asks for the myQNX user, password and key when it runs. Nothing is saved to disk.
+`scripts/02-install-qnx-sdp.sh` asks for the myQNX user, password and key when it runs. Nothing is saved.
 
 ---
 
 ## Quick start (Windows + WSL2)
 
-### A. Windows side (PowerShell as Administrator)
+### A. Windows side (PowerShell)
 
 ```powershell
 wsl --install -d Ubuntu-24.04        # skip if you already have Ubuntu 22.04/24.04 in WSL2
 wsl --update
 ```
 
-Optional: give WSL more memory. Create `%UserProfile%\.wslconfig` with:
-
-```ini
-[wsl2]
-memory=8GB
-processors=4
-```
-
 ### B. Inside Ubuntu (WSL)
 
-Keep the repo in the Linux filesystem (`~/...`), **not** under `/mnt/c`. That avoids slow I/O and permission problems.
+Keep the repo in the Linux filesystem (`~/...`), not under `/mnt/c`, which is slow.
 
 ```bash
-cd ~ && git clone https://github.com/<you>/vecu-sdk.git && cd vecu-sdk
+git clone https://github.com/MuhammadMahmoud/vecu-sdk.git ~/vecu-sdk && cd ~/vecu-sdk
 
-./scripts/01-install-host-deps.sh      # QEMU, libvirt, Java for QSC; enables systemd in WSL
-#   -> if it says so: run `wsl --shutdown` in PowerShell, reopen Ubuntu, cd back here
+./scripts/01-install-host-deps.sh      # cmake, ninja, Java for QNX Software Center
+./scripts/02-install-qnx-sdp.sh        # QNX Software Center + SDP 8.0 into ~/qnx800 (several GB)
+./scripts/00-check-host.sh             # everything should be "ok"
 
-./scripts/02-install-qnx-sdp.sh        # installs QSC + SDP 8.0 into ~/qnx800 (several GB)
-./scripts/03-setup-qemu-network.sh     # libvirt bridge virbr0 + qemu-bridge-helper
-./scripts/00-check-host.sh             # everything should be "ok" now
-
-./vecu build                           # generate the QNX aarch64 image
-./vecu run                             # boot; serial console in this terminal
+./scripts/build.sh --selftest          # package the sdk, then cross-build the test layer
 ```
 
-At the console, log in as `root` with password `root`, then try:
+The self-test is layer 0's checkpoint. It ends with something like:
 
-```sh
-uname -a          # should name QNX, the hostname vecu-sdk and aarch64le
-pidin -f an       # every running process: procnto, the serial, disk and network drivers, io-sock, ...
-pidin syspage=cpu # what the startup program told the kernel about the CPUs
-ls /proc/boot     # files packed into the IFS
+```
+out/build/selftest/stage/aarch64le/bin/vecu-hello: ELF 64-bit LSB executable, ARM aarch64, ...
 ```
 
-Quit QEMU with **Ctrl-A, then x**.
-
-### C. Headless and automated
-
-```bash
-./vecu smoke      # boots headless, ssh's in, checks `uname` says QNX, stops the guest
-./vecu start      # boot in background
-./vecu ip         # guest IP on virbr0 (192.168.122.x)
-./vecu ssh pidin  # run a command over ssh (as qnxuser)
-./vecu stop
-./vecu inspect    # buildfiles + IFS contents: homework for step 2
-```
-
-`./vecu smoke` is layer 0's "checkpoint". In step 4 the test harness will run checks like this per layer (`--layer sdk|bsp|vos|p1`).
+That line shows you compiled a QNX program for ARM64 on an x86 PC. You run it for real once vecu-bsp-ext boots.
 
 ---
 
 ## What is (and isn't) in this repo
 
-This repo holds **only our own scripts and docs**, under the MIT licence (see `LICENSE`).
-
-It never contains anything QNX-owned:
-- no SDP files, binaries or generated images (`out/` holds QNX binaries and is git-ignored);
-- no QSC installer;
-- no licence key or serial number;
+This repo holds **only our own scripts, CMake files and docs**, under the MIT licence (see `LICENSE`). It never contains anything QNX-owned:
+- no SDP files or binaries;
+- no generated output (`out/` is git-ignored);
+- no installer;
+- no licence key;
 - no myQNX login.
 
-The install script asks for your credentials at run time and doesn't save them. Each user gets QNX themselves from qnx.com under their own licence.
-
-Before you commit, run `git status` and check that nothing from `~/qnx800` or `out/` shows up.
-
-## Configuration
-
-`config/vecu.conf` holds the paths, architecture, hostname and output directory. Override any value with an environment variable:
-
-```bash
-VECU_ARCH=x86_64 ./vecu build   # x86_64 guest instead; much faster if /dev/kvm exists
-```
-
-## Troubleshooting
-
-- **`systemd is not running`**
-  - Run `01-install-host-deps.sh` first.
-  - Then run `wsl --shutdown` from PowerShell and reopen Ubuntu.
-- **`failed to create tun device` / `bridge helper failed`**
-  - Re-run `03-setup-qemu-network.sh`.
-  - Check that `ip link show virbr0` works.
-  - Check that `/etc/qemu/bridge.conf` contains `allow virbr0`.
-- **`./vecu ip` never returns**
-  - Look at `out/qemu-aarch64le/output/qemu.out`. It's the serial log of a headless boot.
-- **QSC GUI won't start**
-  - The CLI install doesn't need it.
-  - If you want the GUI anyway, it needs WSLg (Windows 11) and `default-jre`.
-- **Build errors after changing options**
-  - Run `./vecu build --clean`, or `./vecu wipe && ./vecu build`.
+The install script asks for your credentials at run time and doesn't save them.
 
 ## Layout
 
 ```
-vecu                         CLI: build | run | start | ip | ssh | smoke | inspect | stop | wipe
-config/vecu.conf             paths and options (env-overridable)
+CMakeLists.txt               installs cmake/* into out/sdk/cmake; optional self-test
+cmake/qnx-aarch64le.cmake    QNX toolchain file
+cmake/VecuLayer.cmake        shared helpers for every layer
+cmake/vecu-sdkConfig.cmake   find_package(vecu-sdk) support
+tests/consumer/              a tiny pretend layer (library + program) used by the self-test
+tests/run-consumer.cmake     builds tests/consumer like a real layer
 scripts/00-check-host.sh     read-only host readiness report
 scripts/01-install-host-deps.sh
 scripts/02-install-qnx-sdp.sh
-scripts/03-setup-qemu-network.sh
-scripts/lib.sh               shared helpers (loads qnxsdp-env.sh)
+scripts/build.sh             package the sdk (+ --selftest)
+scripts/lib.sh               shared shell helpers (loads qnxsdp-env.sh)
+config/vecu.conf             paths (env-overridable)
 docs/how-it-works.md         what every piece does and why
-out/                         generated image, ignored by git
 ```

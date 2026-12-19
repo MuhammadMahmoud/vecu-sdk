@@ -1,4 +1,5 @@
-# Generated images, disks, keys and logs (contain QNX binaries: never commit)
+# Build output: _build/ holds staged QNX binaries and generated images. Never commit.
+_build/
 out/
 
 # QNX-owned files: SDP installs, installers, licences. QNX is not open source.
